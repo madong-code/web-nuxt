@@ -9,9 +9,11 @@ import type {
     LoginResponse,
     RegisterData,
     BindMobileData,
-    UserInfo,
-    LoginConfig,
     ThirdPartyBinding,
+    ThirdPartyLoginResult,
+    ThirdPartyProvider,
+    ThirdPartyScene,
+    ThirdPartySceneStatus,
     QrCodeLoginInfo,
     WechatJssdkConfig,
 } from './types'
@@ -63,16 +65,24 @@ export function registerWithMobile(data: {
 }
 
 /**
- * 微信授权登录
+ * 微信公众号网页授权登录（微信浏览器内）
  */
-export function authenticateWithWechat(data: { code: string }): Promise<LoginResponse> {
+export function authenticateWithWechat(data: {
+    code: string
+    encrypted_data?: string
+    iv?: string
+}): Promise<ThirdPartyLoginResult> {
     return request.post('/auth/wechat', data)
 }
 
 /**
- * 微信小程序登录
+ * 微信小程序登录（仅后端 API，小程序端调用）
  */
-export function authenticateWithWeapp(data: { code: string }): Promise<LoginResponse> {
+export function authenticateWithWeapp(data: {
+    code: string
+    encrypted_data?: string
+    iv?: string
+}): Promise<ThirdPartyLoginResult> {
     return request.post('/auth/weapp', data)
 }
 
@@ -94,29 +104,98 @@ export function generateWechatQrCode(): Promise<QrCodeLoginInfo> {
 /**
  * 检查微信扫码状态
  */
-export function checkWechatScanStatus(data: { scene_id: string }): Promise<{ status: string; token?: string }> {
+export function checkWechatScanStatus(data: {
+    scene_id: string
+}): Promise<ThirdPartySceneStatus> {
     return request.get('/auth/wechat/scan/status', data)
 }
 
 /**
  * 检查微信登录可用性
  */
-export function checkWechatAvailability(): Promise<boolean> {
+export function checkWechatAvailability(): Promise<{
+    wechat_enabled: boolean
+    weapp_enabled: boolean
+}> {
     return request.get('/auth/wechat/availability')
+}
+
+/**
+ * 获取前台可用第三方登录平台（不含密钥）
+ */
+export function getThirdPartyProviders(renderScene = 'web_login'): Promise<ThirdPartyProvider[]> {
+    return request.get('/auth/third-party/providers', { render_scene: renderScene })
+}
+
+/**
+ * 第三方新用户注册验证方式
+ */
+export function getThirdPartyRegistrationConfig(): Promise<{ verify_method: 'email' | 'mobile' }> {
+    return request.get('/auth/third-party/registration-config')
+}
+
+/**
+ * 发起第三方授权（登录或绑定）
+ */
+export function authorizeThirdParty(data: {
+    platform: number
+    purpose: 'login' | 'bind'
+    render_scene?: string
+}): Promise<ThirdPartyScene> {
+    return request.post('/auth/third-party/authorize', data)
+}
+
+/**
+ * 查询第三方授权状态
+ */
+export function getThirdPartyStatus(sceneId: string): Promise<ThirdPartySceneStatus> {
+    return request.get('/auth/third-party/status', { scene_id: sceneId })
+}
+
+/**
+ * 凭一次性票据绑定第三方账号（需已登录）
+ */
+export function bindThirdPartyTicket(ticket: string): Promise<LoginResponse> {
+    return request.post('/auth/third-party/bind-ticket', { ticket })
+}
+
+/**
+ * 新用户通过邮箱验证码注册并绑定第三方账号
+ */
+export function registerThirdPartyWithEmail(data: {
+    ticket: string
+    email: string
+    code: string
+}): Promise<LoginResponse> {
+    return request.post('/auth/third-party/register-email', data)
+}
+
+/**
+ * 第三方注册绑定场景发送短信验证码
+ */
+export function sendThirdPartyMobileCode(data: {
+    ticket: string
+    mobile: string
+}): Promise<boolean> {
+    return request.post('/auth/third-party/send-mobile-code', data)
+}
+
+/**
+ * 新用户通过手机号验证码注册并绑定第三方账号
+ */
+export function registerThirdPartyWithMobile(data: {
+    ticket: string
+    mobile: string
+    code: string
+}): Promise<LoginResponse> {
+    return request.post('/auth/third-party/register-mobile', data)
 }
 
 /**
  * 获取第三方绑定列表
  */
-export function getThirdPartyList(): Promise<ThirdPartyBinding[]> {
-    return request.get('/auth/third-party/list')
-}
-
-/**
- * 绑定第三方账号
- */
-export function bindThirdParty(data: { platform: number }): Promise<boolean> {
-    return request.post('/auth/third-party/bind', data)
+export function getThirdPartyList(renderScene = 'member_bind'): Promise<ThirdPartyBinding[]> {
+    return request.get('/auth/third-party/list', { render_scene: renderScene })
 }
 
 /**
@@ -129,14 +208,17 @@ export function unbindThirdParty(platform: number): Promise<boolean> {
 /**
  * 生成第三方绑定二维码
  */
-export function generateBindQrCode(platform: number): Promise<QrCodeLoginInfo> {
-    return request.post('/auth/third-party/qr-code', { platform })
+export function generateBindQrCode(
+    platform: number,
+    renderScene = 'member_bind',
+): Promise<ThirdPartyScene> {
+    return request.post('/auth/third-party/qr-code', { platform, render_scene: renderScene })
 }
 
 /**
  * 检查绑定二维码状态
  */
-export function checkBindQrStatus(sceneId: string): Promise<{ status: string }> {
+export function checkBindQrStatus(sceneId: string): Promise<ThirdPartySceneStatus> {
     return request.get('/auth/third-party/qr-status', { scene_id: sceneId })
 }
 
@@ -159,6 +241,8 @@ export function sendEmailCode(data: {
     email: string
     captcha_key?: string
     captcha_code?: string
+    purpose?: 'reset_password' | 'third_party_register'
+    ticket?: string
 }): Promise<boolean> {
     return request.post('/auth/send-email-code', data)
 }

@@ -12,6 +12,7 @@ interface loginConfig {
     is_auth_register: number | boolean,  // 是否启用授权注册 (1/0 或 true/false)
     is_bind_mobile: number | boolean,   // 是否启用绑定手机号 (1/0 或 true/false)
     is_wechat_scan: number | boolean,   // 是否启用微信扫描登录 (1/0 或 true/false)
+    is_third_party: number | boolean,   // 是否启用第三方账号关联登录 (1/0 或 true/false)
     agreement_show: number | boolean    // 是否显示用户协议 (1/0 或 true/false)
 }
 
@@ -106,6 +107,7 @@ export const useConfigStore = defineStore('config', {
                 is_auth_register: 1,  // 默认启用授权注册
                 is_bind_mobile: 0,    // 默认禁用绑定手机号
                 is_wechat_scan: 0,    // 默认禁用微信扫描登录
+                is_third_party: 0,    // 默认禁用第三方账号关联登录
                 agreement_show: 0     // 默认不显示用户协议
             },
             language: {
@@ -187,6 +189,7 @@ export const useConfigStore = defineStore('config', {
                     this.login.is_auth_register = parseInt(loginConfig.is_auth_register)
                     this.login.is_bind_mobile = parseInt(loginConfig.is_bind_mobile)
                     this.login.is_wechat_scan = parseInt(loginConfig.is_wechat_scan)
+                    this.login.is_third_party = parseInt(loginConfig.is_third_party)
                     this.login.agreement_show = parseInt(loginConfig.agreement_show)
 
                     // 如果当前在关闭页面且有配置数据，自动跳转到首页

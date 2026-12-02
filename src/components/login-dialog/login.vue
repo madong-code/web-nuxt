@@ -1,27 +1,6 @@
 <template>
-  <div class="login-container" :class="{'dark-mode': isDarkMode}">
-    <!-- 登录方式切换图标 -->
-    <div class="login-mode-toggle">
-      <Icon
-        v-if="isAccountLoginActive"
-        @click="toggleLoginMode"
-        icon="ant-design:qrcode-outlined"
-        :color="isDarkMode ? '#ffffff' : '#000000'"
-        size="50px"
-        class="login-toggle-icon"
-      />
-      <Icon
-        v-else
-        @click="toggleLoginMode"
-        icon="ant-design:desktop-outlined"
-        :color="isDarkMode ? '#ffffff' : '#000000'"
-        size="50px"
-        class="login-toggle-icon"
-      />
-    </div>
-
-    <!-- 账号密码登录表单 -->
-    <div v-if="isAccountLoginActive" class="login-form-container">
+  <div class="login-container" :class="{ 'dark-mode': isDarkMode }">
+    <div class="login-form-container">
       <div class="login-type-tabs">
         <div
           v-for="(item, index) in availableLoginTypes"
@@ -44,7 +23,6 @@
         :validate-on-rule-change="false"
         class="login-form"
       >
-        <!-- 用户名密码登录 -->
         <div v-show="currentLoginType === 'username'" class="login-form-section">
           <el-form-item prop="username" class="form-item">
             <div class="input-container">
@@ -91,7 +69,6 @@
           </el-form-item>
         </div>
 
-        <!-- 手机号登录 -->
         <div v-show="currentLoginType === 'mobile'" class="login-form-section">
           <el-form-item prop="mobile" class="form-item">
             <div class="input-container">
@@ -133,17 +110,16 @@
                     v-model="formData.mobile_key"
                     @click="handleSendSmsCode"
                     ref="smsCodeRef"
-                  ></sms-code>
+                  />
                 </template>
               </el-input>
             </div>
           </el-form-item>
         </div>
 
-        <!-- 注册链接和忘记密码 -->
         <div class="form-actions">
           <el-button type="primary" link @click="switchToRegister" class="register-link">
-            {{ t("auth.login.no_account") }}，{{ t("auth.login.to_register") }}
+            {{ t('auth.login.no_account') }}，{{ t('auth.login.to_register') }}
           </el-button>
           <el-button
             v-if="currentLoginType === 'username'"
@@ -152,11 +128,10 @@
             @click="switchToForgetPassword"
             class="forget-password-link"
           >
-            {{ t("auth.login.resetpwd") }}
+            {{ t('auth.login.resetpwd') }}
           </el-button>
         </div>
 
-        <!-- 登录按钮 -->
         <div class="login-button-container">
           <el-button
             type="primary"
@@ -165,309 +140,253 @@
             @click="handleLoginSubmit"
             :loading="isLoading"
           >
-            {{ isLoading ? t("auth.login.logining") : t("auth.login.login") }}
+            {{ isLoading ? t('auth.login.logining') : t('auth.login.login') }}
           </el-button>
         </div>
 
-        <!-- 协议同意 -->
         <div v-if="configStore.login.agreement_show" class="agreement-container">
           <span
             class="iconfont agreement-checkbox"
             :class="isAgreeProtocol ? 'icon-xuanze1' : 'icon-checkbox_nol'"
             @click="isAgreeProtocol = !isAgreeProtocol"
-          ></span>
-          {{ t("agree_tips") }}
+          />
+          {{ t('agree_tips') }}
           <NuxtLink :to="protocolUrls.serviceUrl" target="_blank">
-            <span class="agreement-link">{{ t("auth.register.user_agreement") }}</span>
+            <span class="agreement-link">{{ t('auth.register.user_agreement') }}</span>
           </NuxtLink>
-          {{ t("and") }}
+          {{ t('and') }}
           <NuxtLink :to="protocolUrls.privacyUrl" target="_blank">
-            <span class="agreement-link">{{ t("auth.register.privacy_agreement") }}</span>
+            <span class="agreement-link">{{ t('auth.register.privacy_agreement') }}</span>
           </NuxtLink>
         </div>
       </el-form>
-    </div>
 
-    <!-- 微信扫码登录 -->
-    <div v-else class="wechat-login-container">
-      <div class="wechat-login-title">{{ t("auth.login.wechat_scan_login") }}</div>
-      <div class="qrcode-container">
-        <div class="qrcode-wrapper">
-          <el-image v-if="wechatQrCode.url" :src="wechatQrCode.url" class="qrcode-image" />
-          <div v-else class="qrcode-placeholder"></div>
-          <div v-if="wechatQrCode.isExpired" class="qrcode-overlay">
-            <span class="qrcode-error-text">{{ wechatQrCode.expiredMessage }}</span>
-            <span @click="handleGenerateWechatQrCode" class="qrcode-refresh-link">{{ t("auth.login.click_refresh") }}</span>
-          </div>
+      <div v-if="providers.length" class="third-party-login">
+        <div class="third-party-divider">
+          <span>{{ t('auth.login.third_party_other') }}</span>
         </div>
-        <div class="wechat-tip">
-          <span class="iconfont icon-weixin1 wechat-icon"></span>
-          <span class="wechat-text">{{ t("auth.login.wechat_scan_tip") }}</span>
-        </div>
+        <ProviderButtons
+          :items="providers"
+          :authorizing="authorizing"
+          :not-configured-tip="t('auth.login.third_party_not_configured')"
+          @select="handleThirdPartyLogin"
+        />
+        <p class="third-party-tip">{{ t('auth.login.third_party_tip') }}</p>
       </div>
     </div>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, computed, onUnmounted } from "vue";
-import { authenticateUser, authenticateWithMobile, authenticateWithWechat,generateWechatQrCode, checkWechatScanStatus } from "~/api/auth";
-import useConfigStore from "~/stores/config";
-import { useMemberStore } from "~/stores/member";
-import QRCode from "qrcode";
-import type { FormInstance } from "element-plus";
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import type { FormInstance } from 'element-plus'
+
+import {
+  authenticateUser,
+  authenticateWithMobile,
+  authorizeThirdParty,
+  getThirdPartyProviders,
+} from '~/api/auth'
+import type { ThirdPartyProvider } from '~/api/auth/types'
 import { Icon } from '~/components/icon'
-import {t}from "~/composables/lang";
-import { ElMessage } from "element-plus";
-import validate from "~/utils/validate";
+import ProviderButtons from '~/components/third-party/provider-buttons.vue'
+import { t } from '~/composables/lang'
+import useConfigStore from '~/stores/config'
+import { useMemberStore } from '~/stores/member'
+import validate from '~/utils/validate'
 
-// Store 实例
-const memberStore = useMemberStore();
-const configStore = useConfigStore();
+const memberStore = useMemberStore()
+const configStore = useConfigStore()
 
-// 暗黑模式状态
 const isDarkMode = computed(() => {
   const root = document.querySelector('html')
   return root?.classList.contains('dark') || false
-});
+})
 
-// 协议链接配置
 const protocolUrls = computed(() => {
-  const basePath = location.pathname.includes("web") ? "/web/auth/agreement" : "/auth/agreement";
+  const basePath = location.pathname.includes('web') ? '/web/auth/agreement' : '/auth/agreement'
   return {
     serviceUrl: `${basePath}?key=service`,
     privacyUrl: `${basePath}?key=privacy`,
-  };
-})as any;
+  }
+}) as any
 
-// 登录模式状态
-const isAccountLoginActive = ref(true);
-const currentLoginType = ref("");
-let qrCodeTimer: any = null;
+const isLoading = ref(false)
+const isAgreeProtocol = ref(false)
+const isUsernameInputReadonly = ref(true)
+const authorizing = ref('')
+const providers = ref<ThirdPartyProvider[]>([])
 
-// 微信扫码登录状态
-const wechatQrCode = ref({
-  url: "",
-  key: "",
-  isExpired: false,
-  expiredMessage: t("qrcode_generate_failed"),
-});
-
-// 表单数据
-const isLoading = ref(false);
-const isAgreeProtocol = ref(false);
-const isUsernameInputReadonly = ref(true);
-
+/** 展示规则与图标/标题/颜色均由后台接口下发，前端只做通用渲染 */
 const formData = reactive({
-  username: "",
-  password: "",
-  mobile: "",
-  mobile_code: "",
-  mobile_key: "",
-});
+  username: '',
+  password: '',
+  mobile: '',
+  mobile_code: '',
+  mobile_key: '',
+})
 
-// 表单引用
-const formRef = ref<FormInstance>();
-const smsCodeRef = ref<AnyObject | null>(null);
+const formRef = ref<FormInstance>()
+const smsCodeRef = ref<AnyObject | null>(null)
 
-// 计算属性
+const currentLoginType = ref('')
+
 const availableLoginTypes = computed(() => {
-  const types = [];
+  const types = []
   if (configStore.login.is_username) {
-    types.push({ type: "username", title: t("auth.login.username_login") });
+    types.push({ type: 'username', title: t('auth.login.username_login') })
   }
   if (configStore.login.is_mobile) {
-    types.push({ type: "mobile", title: t("auth.login.mobile_login") });
+    types.push({ type: 'mobile', title: t('auth.login.mobile_login') })
   }
-  currentLoginType.value = types[0] ? types[0].type : "";
-  return types;
-});
+  currentLoginType.value = types[0] ? types[0].type : ''
+  return types
+})
 
 const formRules = computed(() => ({
   username: {
-    required: currentLoginType.value === "username",
-    message: t("auth.login.username_placeholder"),
-    trigger: ["blur", "change"],
+    required: currentLoginType.value === 'username',
+    message: t('auth.login.username_placeholder'),
+    trigger: ['blur', 'change'],
   },
   password: {
-    required: currentLoginType.value === "username",
-    message: t("auth.login.password_placeholder"),
-    trigger: ["blur", "change"],
+    required: currentLoginType.value === 'username',
+    message: t('auth.login.password_placeholder'),
+    trigger: ['blur', 'change'],
   },
   mobile: [
     {
-      required: currentLoginType.value === "mobile",
-      message: t("mobile_placeholder"),
-      trigger: ["blur", "change"],
+      required: currentLoginType.value === 'mobile',
+      message: t('auth.login.mobile_placeholder'),
+      trigger: ['blur', 'change'],
     },
     {
       validator(rule: any, value: string, callback: any) {
-        if (currentLoginType.value !== "mobile") return true;
-        return validate.mobile(value);
+        if (currentLoginType.value !== 'mobile') return true
+        return validate.mobile(value)
       },
-      message: t("auth.login.mobile_error"),
-      trigger: ["blur"],
+      message: t('auth.login.mobile_error'),
+      trigger: ['blur'],
     },
   ],
   mobile_code: {
-    required: currentLoginType.value === "mobile",
-    message: t("auth.login.sms_code_placeholder"),
-    trigger: ["change"],
+    required: currentLoginType.value === 'mobile',
+    message: t('auth.login.code_placeholder'),
+    trigger: ['change'],
   },
-}));
+}))
 
-// 生命周期
-onUnmounted(() => {
-  clearTimeout(qrCodeTimer);
-});
+configStore.getWebGroupConfigs()
 
-// 初始化配置
-configStore.getWebGroupConfigs();
-
-// 登录模式切换
-const toggleLoginMode = () => {
-  if (!isAccountLoginActive.value) {
-    isAccountLoginActive.value = !isAccountLoginActive.value;
-    clearTimeout(qrCodeTimer);
-  } else {
-    // 检查是否开启微信登录
-    if (!configStore.login?.is_wechat) {
-      ElMessage.error(t('auth.login.wechat_login_not_available'));
-      return;
-    }
-    isAccountLoginActive.value = !isAccountLoginActive.value;
-    handleGenerateWechatQrCode();
-  }
-};
-
-// 微信扫码登录相关方法
-const handleGenerateWechatQrCode = async () => {
+async function loadProviders() {
   try {
-    const data = await generateWechatQrCode() as any;   
-
-  
-    wechatQrCode.value.key = data.scene_id;
-    
-    if (data.qr_code_url) {
-      const qrCodeUrl = await QRCode.toDataURL(data.qr_code_url, {
-        errorCorrectionLevel: "L",
-        margin: 0,
-        width: 100,
-      });
-      
-      wechatQrCode.value.url = qrCodeUrl;
-      wechatQrCode.value.isExpired = false;
-      
-      setTimeout(() => {
-        checkScan(wechatQrCode.value.key);
-      }, 1000);
-    }
-  } catch (error) {
-    wechatQrCode.value.isExpired = true;
-    wechatQrCode.value.expiredMessage = t("qrcode_generate_failed");
+    providers.value = await getThirdPartyProviders('web_login')
+  } catch {
+    providers.value = []
   }
-};
+}
 
-/**
- * 检查微信扫码登录状态
- * @param key - 扫码登录密钥
- */
-const checkScan = (scene_id: string) => {
-  checkWechatScanStatus({ scene_id })
-    .then((data: any) => {  
-      switch (data.status) {
-        case "wait":
-          qrCodeTimer = setTimeout(() => {
-            checkScan(wechatQrCode?.value.key);
-          }, 1000);
-          break;
-        case "success":
-          handleWechatLoginSuccess(data.login_data);
-          break;
-        case "fail":
-          wechatQrCode.value.expiredMessage = data.fail_reason;
-          wechatQrCode.value.isExpired = true;
-          break;
-      }
+async function handleThirdPartyLogin(provider: ThirdPartyProvider) {
+  if (authorizing.value) return
+  if (provider.available === 0) {
+    ElMessage.warning(t('auth.login.third_party_not_configured'))
+    return
+  }
+
+  // 同步阶段打开居中弹窗，避免异步请求后被浏览器拦截
+  const width = 600
+  const height = 560
+  const left = Math.max(0, Math.floor((window.screen.width - width) / 2))
+  const top = Math.max(0, Math.floor((window.screen.height - height) / 2))
+  const features = `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+  const popup = window.open('about:blank', 'third-party-login', features)
+  if (!popup) {
+    ElMessage.warning(t('auth.login.third_party_popup_blocked'))
+    return
+  }
+
+  authorizing.value = provider.type
+  popup.focus()
+  try {
+    const scene = await authorizeThirdParty({
+      platform: provider.platform,
+      purpose: 'login',
+      render_scene: 'web_login',
     })
-    .catch((error) => {
-      wechatQrCode.value.isExpired = true;
-      wechatQrCode.value.expiredMessage = error.msg || t("scan_check_failed");
-    });
-};
-
-const handleWechatLoginSuccess = (loginData: any) => {
-  if (!loginData.access_token) {
-    useCookie("openId").value = loginData.openid;
-    navigateTo("/auth/bind");
-    memberStore.logClose();
-  } else {
-    memberStore.setToken(loginData.access_token, loginData.refresh_token || '', loginData.permissions || []);
-    memberStore.logClose();
+    popup.location.href = scene.authorize_url
+  } catch (error: any) {
+    popup.close()
+    ElMessage.error(error?.msg || t('auth.login.third_party_failed'))
+  } finally {
+    authorizing.value = ''
   }
-};
+}
 
-// 表单处理方法
 const handleLoginSubmit = async () => {
-  const isValid = await formRef.value?.validate();
-  if (!isValid) return;
+  const isValid = await formRef.value?.validate()
+  if (!isValid) return
 
   if (configStore.login.agreement_show && !isAgreeProtocol.value) {
-    ElMessage.error(t("auth.login.is_agree_tips"));
-    return;
+    ElMessage.error(t('auth.login.is_agree_tips'))
+    return
   }
-
-  if (isLoading.value) return;
-  isLoading.value = true;
+  if (isLoading.value) return
+  isLoading.value = true
 
   try {
-    const loginMethod = currentLoginType.value === "username" ? authenticateUser : authenticateWithMobile;
-    const data = await loginMethod(formData) as any;
-    
-    await memberStore.setToken(data?.access_token || '', data?.refresh_token || '', data?.permissions || []);
-    memberStore.logClose();
-  } catch (error) {
-    isLoading.value = false;
+    const loginMethod = currentLoginType.value === 'username' ? authenticateUser : authenticateWithMobile
+    const data = await loginMethod(formData) as any
+    await memberStore.setToken(
+      data?.access_token || '',
+      data?.refresh_token || '',
+      data?.permissions || [],
+    )
+    memberStore.logClose()
+  } catch {
+    // 请求层已统一提示错误
+  } finally {
+    isLoading.value = false
   }
-};
+}
 
 const handleSendSmsCode = async () => {
-  const isValid = await formRef.value?.validateField("mobile");
+  const isValid = await formRef.value?.validateField('mobile')
   if (isValid) {
-    smsCodeRef.value?.send();
+    smsCodeRef.value?.send()
   }
-};
+}
 
-// 组件通信
-const emit = defineEmits(["typeChange"]);
-const switchToRegister = () => {
-  emit("typeChange", "register");
-};
-const switchToForgetPassword = () => {
-  emit("typeChange", "forget-password");
-};
+const emit = defineEmits(['typeChange'])
+const switchToRegister = () => emit('typeChange', 'register')
+const switchToForgetPassword = () => emit('typeChange', 'forget-password')
+
+function handleThirdPartyMessage(event: MessageEvent) {
+  if (event.origin !== window.location.origin) return
+  if (event.data?.type === 'third-party-auth-finished') {
+    window.location.reload()
+  }
+}
+
+onMounted(() => {
+  loadProviders()
+  window.addEventListener('message', handleThirdPartyMessage)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('message', handleThirdPartyMessage)
+})
 </script>
 
 <style lang="scss" scoped>
 .login-container {
   position: relative;
   width: 100%;
-  
+
   &.dark-mode {
     background: var(--el-bg-color);
     color: var(--el-text-color-primary);
   }
-}
-
-.login-mode-toggle {
-  position: absolute;
-  top: 0;
-  right: 0;
-}
-
-.login-toggle-icon {
-  font-size: 50px;
-  cursor: pointer;
 }
 
 .login-form-container {
@@ -489,7 +408,7 @@ const switchToForgetPassword = () => {
   cursor: pointer;
   color: var(--el-text-color-secondary);
   line-height: 24px;
-  font-family: "OppoSans-R";
+  font-family: 'OppoSans-R';
 
   &--active {
     color: var(--el-text-color-primary);
@@ -526,10 +445,10 @@ const switchToForgetPassword = () => {
   :deep(.el-input__wrapper) {
     box-shadow: none;
     background: transparent;
-    
+
     .el-input__inner {
       color: var(--el-text-color-primary);
-      
+
       &::placeholder {
         color: var(--el-text-color-placeholder);
       }
@@ -562,7 +481,7 @@ const switchToForgetPassword = () => {
   width: 100%;
   height: 50px;
   border-radius: 8px;
-  font-family: "OppoSans-M";
+  font-family: 'OppoSans-M';
 }
 
 .agreement-container {
@@ -584,92 +503,40 @@ const switchToForgetPassword = () => {
 .agreement-link {
   color: var(--el-color-primary);
   margin: 0 4px;
-  
+
   &:hover {
     color: var(--el-color-primary-light-3);
   }
 }
 
-.wechat-login-container {
+.third-party-login {
+  margin-top: 24px;
+}
+
+.third-party-divider {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: 60px 30px;
-  background: var(--el-bg-color);
-}
-
-.wechat-login-title {
-  font-size: 18px;
-  color: var(--el-text-color-primary);
-  font-weight: 600;
-  line-height: 24px;
-  font-family: "OppoSans-R";
-}
-
-.qrcode-container {
-  margin-top: 30px;
-}
-
-.qrcode-wrapper {
-  padding: 20px;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--rounded-small);
-  position: relative;
-  background: var(--el-bg-color);
-}
-
-.qrcode-image {
-  width: 200px;
-  height: 200px;
-}
-
-.qrcode-placeholder {
-  width: 202px;
-  height: 202px;
-  background: var(--el-bg-color-page);
-}
-
-.qrcode-overlay {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  position: absolute;
-  inset: 0;
-  background: var(--el-bg-color-overlay);
-}
-
-.qrcode-error-text {
-  font-size: 12px;
+  gap: 12px;
   color: var(--el-text-color-secondary);
-}
-
-.qrcode-refresh-link {
   font-size: 12px;
-  cursor: pointer;
-  color: var(--el-color-primary);
-  margin-top: 8px;
-  
-  &:hover {
-    color: var(--el-color-primary-light-3);
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--el-border-color-lighter);
   }
 }
 
-.wechat-tip {
-  margin-top: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.third-party-login :deep(.provider-buttons) {
+  margin-top: 18px;
 }
 
-.wechat-icon {
-  color: var(--el-color-success);
-  font-size: 16px;
-}
-
-.wechat-text {
-  font-size: 14px;
+.third-party-tip {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 12px;
   color: var(--el-text-color-secondary);
-  margin-left: 4px;
 }
 </style>

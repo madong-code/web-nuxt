@@ -1,6 +1,26 @@
 
 export default [
     {
+        path: "/auth/third-party",
+        component: () => import('~/pages/auth/third-party.vue'),
+        meta: {
+            title: '第三方登录',
+            layout: 'default',
+            menu: false,
+            is_public: true,
+        }
+    },
+    {
+        path: "/auth/third-party-bind",
+        component: () => import('~/pages/auth/third-party-bind.vue'),
+        meta: {
+            title: '绑定第三方账号',
+            layout: 'default',
+            menu: false,
+            is_public: true,
+        }
+    },
+    {
         path: "/",
         component: () => import('~/pages/index.vue'),
         meta: {
