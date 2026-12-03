@@ -149,7 +149,10 @@ async function finishAuth(result: ThirdPartyAuthResult, message: string) {
   ElMessage.success(message)
   const opener = window.opener
   if (opener && !opener.closed) {
-    opener.postMessage({ type: 'third-party-auth-finished' }, window.location.origin)
+    opener.postMessage({
+      type: 'third-party-auth-finished',
+      scene_id: String(route.query.scene || ''),
+    }, window.location.origin)
     window.close()
     return
   }
@@ -268,7 +271,8 @@ async function goHome() {
 function closeWindow() {
   const opener = window.opener
   if (opener && !opener.closed) {
-    opener.postMessage({ type: 'third-party-auth-finished' }, window.location.origin)
+    // 用户主动关闭不代表绑定成功
+    opener.postMessage({ type: 'third-party-auth-closed' }, window.location.origin)
     window.close()
     return
   }

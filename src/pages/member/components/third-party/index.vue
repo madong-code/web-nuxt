@@ -110,6 +110,7 @@ import { Loading, SuccessFilled, Warning } from '@element-plus/icons-vue'
 
 import type { ThirdPartyBinding } from '~/api/auth'
 import {
+  authorizeThirdParty,
   checkBindQrStatus,
   generateBindQrCode,
   getThirdPartyList,
@@ -137,6 +138,8 @@ const qrMessage = ref('')
 const qrProgress = ref(0)
 const currentBindItem = ref<ThirdPartyBinding | null>(null)
 const currentSceneId = ref('')
+const bindPopup = ref<Window | null>(null)
+const bindSceneId = ref('')
 let qrTimer: ReturnType<typeof setInterval> | null = null
 
 async function loadThirdPartyList() {
@@ -152,9 +155,73 @@ async function handleBind(item: ThirdPartyBinding) {
     await handleUnbind(item)
     return
   }
+  if (item.bind_mode === 'redirect') {
+    await handleRedirectBind(item)
+    return
+  }
+
   currentBindItem.value = item
   qrDialogTitle.value = t('member.settings.qr_bind_title', { name: item.title || item.name })
   await generateQrCode()
+}
+
+async function handleRedirectBind(item: ThirdPartyBinding) {
+  const width = 600
+  const height = 560
+  const left = Math.max(0, Math.floor((window.screen.width - width) / 2))
+  const top = Math.max(0, Math.floor((window.screen.height - height) / 2))
+  const popup = window.open(
+    'about:blank',
+    'third-party-bind',
+    `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+  )
+  if (!popup) {
+    ElMessage.warning(t('auth.login.third_party_popup_blocked'))
+    return
+  }
+  bindPopup.value = popup
+
+  popup.document.open()
+  popup.document.write(`<p style="font-family:sans-serif;text-align:center;padding-top:80px">${t('member.settings.bind_redirecting')}</p>`)
+  popup.document.close()
+  popup.focus()
+  try {
+    const scene = await authorizeThirdParty({
+      platform: item.platform,
+      purpose: 'bind',
+      render_scene: 'member_bind',
+    })
+    bindSceneId.value = scene.scene_id
+    popup.location.replace(scene.authorize_url)
+    popup.focus()
+  } catch (error) {
+    popup.close()
+    bindPopup.value = null
+    bindSceneId.value = ''
+    ElMessage.error(errorMessage(error, t('member.settings.qr_generate_failed')))
+  }
+}
+
+function handleAuthMessage(event: MessageEvent) {
+  if (event.origin !== window.location.origin) return
+  const data = event.data as { type?: string; scene_id?: string } | null
+  if (!data?.type) return
+
+  const fromCurrentPopup = !!bindPopup.value && !bindPopup.value.closed && event.source === bindPopup.value
+  const fromCurrentScene = !!bindSceneId.value && data.scene_id === bindSceneId.value
+  if (!fromCurrentPopup && !fromCurrentScene) return
+
+  if (data.type === 'third-party-auth-finished') {
+    bindPopup.value = null
+    bindSceneId.value = ''
+    ElMessage.success(t('member.settings.bind_success'))
+    void loadThirdPartyList()
+    return
+  }
+  if (data.type === 'third-party-auth-closed') {
+    bindPopup.value = null
+    bindSceneId.value = ''
+  }
 }
 
 async function handleUnbind(item: ThirdPartyBinding) {
@@ -250,8 +317,14 @@ function closeQrDialog() {
   qrDialogVisible.value = false
 }
 
-onMounted(loadThirdPartyList)
-onUnmounted(stopPolling)
+onMounted(() => {
+  void loadThirdPartyList()
+  window.addEventListener('message', handleAuthMessage)
+})
+onUnmounted(() => {
+  stopPolling()
+  window.removeEventListener('message', handleAuthMessage)
+})
 </script>
 
 <style scoped>

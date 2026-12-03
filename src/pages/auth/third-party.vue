@@ -3,12 +3,15 @@
     <div class="callback-card">
       <div v-if="!error" class="callback-loading">
         <div class="loading-spinner" />
-        <h2>{{ t('auth.login.third_party.checking') }}</h2>
-        <p>{{ t('auth.login.third_party.checking_tip') }}</p>
+        <h2>{{ retrying ? t('auth.login.third_party.reauthorizing') : t('auth.login.third_party.checking') }}</h2>
+        <p>{{ retrying ? t('auth.login.third_party.reauthorizing_tip') : t('auth.login.third_party.checking_tip') }}</p>
       </div>
       <div v-else class="callback-error">
-        <h2>{{ t('auth.login.third_party.failed') }}</h2>
+        <h2>{{ bindMode ? t('auth.login.third_party.failed_bind') : t('auth.login.third_party.failed') }}</h2>
         <p>{{ error }}</p>
+        <el-button v-if="retryable" type="primary" @click="retryBind">
+          {{ t('auth.login.third_party.retry_bind') }}
+        </el-button>
         <el-button type="primary" @click="goHome">
           {{ t('auth.login.third_party.back_home') }}
         </el-button>
@@ -23,7 +26,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
-import { getThirdPartyStatus } from '~/api/auth'
+import { authorizeThirdParty, getThirdPartyStatus } from '~/api/auth'
 import { t } from '~/composables/lang'
 import { useMemberStore } from '~/stores/member'
 
@@ -32,9 +35,36 @@ const memberStore = useMemberStore()
 
 const error = ref('')
 const sceneId = String(route.query.scene || '')
+const bindMode = ref(String(route.query.purpose || '') === 'bind')
+const bindPlatform = ref(Number(route.query.platform || 0))
+const renderScene = String(route.query.render_scene || '')
+const retrying = ref(false)
+const retryable = ref(false)
+let retried = false
 let timer: ReturnType<typeof setTimeout> | null = null
 let attempts = 0
 const MAX_ATTEMPTS = 180
+
+async function retryBind() {
+  if (retrying.value || !bindPlatform.value) return
+  retrying.value = true
+  retryable.value = false
+  error.value = ''
+  if (timer) clearTimeout(timer)
+  try {
+    const scene = await authorizeThirdParty({
+      platform: bindPlatform.value,
+      purpose: 'bind',
+      render_scene: renderScene || 'member_bind',
+    })
+    window.location.replace(scene.authorize_url)
+  } catch (err) {
+    retrying.value = false
+    const message = (err as { msg?: string } | null)?.msg
+    error.value = message || t('auth.login.third_party.check_failed')
+    retryable.value = true
+  }
+}
 
 async function checkStatus() {
   if (!sceneId) {
@@ -44,7 +74,37 @@ async function checkStatus() {
 
   try {
     const result = await getThirdPartyStatus(sceneId)
-    if (result.status === 'success' && result.login_result) {
+    if (result.purpose === 'bind') {
+      bindMode.value = true
+      bindPlatform.value = Number(result.platform || bindPlatform.value)
+    }
+    if (result.status === 'success') {
+      if (result.purpose === 'bind') bindMode.value = true
+      if (bindMode.value) {
+        // 会员中心主动绑定成功后后端不签发新登录结果，直接通知父页面刷新绑定列表
+        if (result.login_result) {
+          const login = result.login_result
+          await memberStore.setToken(
+            login.access_token,
+            login.refresh_token || '',
+            login.permissions || [],
+          )
+          memberStore.logClose()
+        }
+        const opener = window.opener
+        if (opener && !opener.closed) {
+          opener.postMessage({ type: 'third-party-auth-finished', scene_id: sceneId }, window.location.origin)
+          window.close()
+          return
+        }
+        await navigateTo('/member/third-party', { replace: true })
+        return
+      }
+
+      if (!result.login_result) {
+        error.value = t('auth.login.third_party.check_failed')
+        return
+      }
       const login = result.login_result
       await memberStore.setToken(
         login.access_token,
@@ -54,7 +114,7 @@ async function checkStatus() {
       memberStore.logClose()
       const opener = window.opener
       if (opener && !opener.closed) {
-        opener.postMessage({ type: 'third-party-auth-finished' }, window.location.origin)
+        opener.postMessage({ type: 'third-party-auth-finished', scene_id: sceneId }, window.location.origin)
         window.close()
         return
       }
@@ -67,6 +127,7 @@ async function checkStatus() {
         path: '/auth/third-party-bind',
         query: {
           ticket: result.ticket,
+          scene: sceneId,
           name: result.third_party?.name || '',
           avatar: result.third_party?.avatar || '',
         },
@@ -74,19 +135,42 @@ async function checkStatus() {
       return
     }
 
-    if (result.status === 'expired' || result.status === 'failed') {
-      error.value = result.reason || t('auth.login.third_party.expired')
+    if (result.status === 'expired') {
+      if (bindMode.value && bindPlatform.value && !retried) {
+        retried = true
+        await retryBind()
+        return
+      }
+      error.value = bindMode.value
+        ? t('auth.login.third_party.expired_bind')
+        : t('auth.login.third_party.expired')
+      return
+    }
+
+    if (result.status === 'failed') {
+      error.value = bindMode.value
+        ? (result.reason || t('auth.login.third_party.failed_bind'))
+        : (result.reason || t('auth.login.third_party.check_failed'))
+      retryable.value = bindMode.value && !!bindPlatform.value
       return
     }
   } catch (err) {
     const message = (err as { msg?: string } | null)?.msg
     error.value = message || t('auth.login.third_party.check_failed')
+    retryable.value = bindMode.value && !!bindPlatform.value
     return
   }
 
   attempts += 1
   if (attempts >= MAX_ATTEMPTS) {
-    error.value = t('auth.login.third_party.expired')
+    if (bindMode.value && bindPlatform.value && !retried) {
+      retried = true
+      await retryBind()
+      return
+    }
+    error.value = bindMode.value
+      ? t('auth.login.third_party.expired_bind')
+      : t('auth.login.third_party.expired')
     return
   }
   timer = setTimeout(checkStatus, 1500)
@@ -99,7 +183,8 @@ async function goHome() {
 function closeWindow() {
   const opener = window.opener
   if (opener && !opener.closed) {
-    opener.postMessage({ type: 'third-party-auth-finished' }, window.location.origin)
+    // 失败/手动关闭只通知父页面关闭窗口，不能当作授权成功
+    opener.postMessage({ type: 'third-party-auth-closed' }, window.location.origin)
     window.close()
     return
   }

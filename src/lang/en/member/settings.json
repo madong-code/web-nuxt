@@ -68,6 +68,7 @@
   "open_app_failed": "Failed to open {name}, please ensure {name} client is installed",
   "please_bind": "Please click to bind {name}",
   "qr_generate_failed": "Failed to generate QR code",
+  "bind_redirecting": "Preparing authorization page...",
   "validation": {
     "old_phone_required": "Please enter old mobile number",
     "new_phone_required": "Please enter new mobile number",

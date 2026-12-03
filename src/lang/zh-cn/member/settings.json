@@ -68,6 +68,7 @@
   "open_app_failed": "唤起{name}失败，请确保已安装{name}客户端",
   "please_bind": "请点击绑定{name}",
   "qr_generate_failed": "生成二维码失败",
+  "bind_redirecting": "正在准备授权页面...",
   "validation": {
     "old_phone_required": "请输入旧手机号",
     "new_phone_required": "请输入新手机号",
