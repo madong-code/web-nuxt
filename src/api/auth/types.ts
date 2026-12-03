@@ -25,8 +25,13 @@ export interface LoginResponse {
 export interface RegisterData {
     username?: string
     password?: string
+    email?: string
+    email_code?: string
+    mobile?: string
     phone?: string
     verify_code?: string
+    captcha_key?: string
+    captcha_code?: string
     pid?: string
 }
 
@@ -160,9 +165,11 @@ export interface ThirdPartyBinding {
     sort?: number
     web_display?: 0 | 1 | 2
     web_visible?: 0 | 1
-    platform: number
-    enabled: 0 | 1
-    binded: boolean
+  platform: number
+  /** 绑定方式：qr=扫码绑定，redirect=OAuth 跳转绑定 */
+  bind_mode?: 'qr' | 'redirect'
+  enabled: 0 | 1
+  binded: boolean
     info?: {
         account: string
         avatar: string

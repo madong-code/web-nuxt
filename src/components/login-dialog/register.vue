@@ -67,6 +67,32 @@
             </div>
           </el-form-item>
 
+          <el-form-item v-if="currentType === 'username'" prop="email_code" class="form-item">
+            <div class="input-container">
+              <el-input
+                v-model="formData.email_code"
+                :placeholder="t('auth.register.email_code_placeholder')"
+                clearable
+                class="register-input"
+              >
+                <template #prefix>
+                  <Icon
+                    icon="ant-design:mail-outlined"
+                    :color="isDarkMode ? '#ffffff' : '#000000'"
+                    class="input-prefix-icon"
+                  />
+                </template>
+                <template #append>
+                  <el-button
+                    :loading="emailSending || emailCountdown > 0"
+                    :disabled="emailCountdown > 0 || !formData.email"
+                    @click="handleSendEmailCode"
+                  >{{ emailCountdown > 0 ? `${emailCountdown}s` : t('auth.register.send_email_code') }}</el-button>
+                </template>
+              </el-input>
+            </div>
+          </el-form-item>
+
           <el-form-item prop="password" class="form-item">
             <div class="input-container">
               <el-input 
@@ -232,7 +258,7 @@
 
 <script lang="ts" setup>
 import { ref, reactive, computed } from 'vue'
-import { registerUser, registerWithMobile } from '~/api/auth'
+import { registerUser, registerWithMobile, sendEmailCode as requestEmailCode } from '~/api/auth'
 import { useConfigStore } from '~/stores/config'
 import { useMemberStore } from '~/stores/member'
 import { useCaptcha } from '~/composables/captcha'
@@ -280,9 +306,13 @@ const registerTypes = computed(() => {
 
 // 表单数据
 const isLoading = ref(false)
+const emailCountdown = ref(0)
+const emailSending = ref(false)
+let emailTimer: number | undefined
 const formData = reactive({
   username: '',
   email: '',
+  email_code: '',
   password: '',
   confirm_password: '',
   mobile: '',
@@ -317,6 +347,12 @@ const formRules = computed(() => ({
       trigger: ['change', 'blur'],
     }
   ],
+  email_code: {
+    type: 'string',
+    required: currentType.value === 'username',
+    message: t('auth.register.email_code_required'),
+    trigger: ['blur', 'change']
+  },
   password: {
     type: 'string',
     required: currentType.value === 'username',
@@ -374,6 +410,10 @@ const toggleAgreement = () => {
   isAgreeChecked.value = !isAgreeChecked.value
 }
 
+// 图形验证码仅用于注册提交，发送邮箱验证码不依赖它
+const captcha = useCaptcha(formData)
+captcha.refresh()
+
 // 注册处理
 const handleRegister = async () => {
   await formRef.value?.validate(async (valid) => {
@@ -389,20 +429,52 @@ const handleRegister = async () => {
     isLoading.value = true
 
     try {
-      const registerApi = currentType.value === 'username' ? registerUser : registerWithMobile
-      const data = await registerApi(formData) as any
+      const data = currentType.value === 'username'
+        ? await registerUser(formData)
+        : await registerWithMobile({
+            mobile: formData.mobile,
+            code: formData.mobile_code,
+            key: formData.mobile_key,
+          })
       await memberStore.setToken(data.access_token, data.refresh_token || '', data.permissions || [])
       memberStore.logClose()
-    } catch (error) {
+    } catch {
       isLoading.value = false
       captcha.refresh()
     }
   })
 }
 
-// 验证码功能
-const captcha = useCaptcha(formData)
-captcha.refresh()
+// 邮箱验证码
+const handleSendEmailCode = async () => {
+  if (emailCountdown.value > 0 || emailSending.value) return
+  const emailValid = await new Promise<boolean>((resolve) => {
+    formRef.value?.validateField('email', (valid) => resolve(valid))
+    if (!formRef.value) resolve(false)
+  })
+  if (!emailValid) return
+
+  emailSending.value = true
+  try {
+    await requestEmailCode({
+      email: formData.email,
+      purpose: 'register'
+    })
+    ElMessage.success(t('auth.register.email_code_sent'))
+    emailCountdown.value = 60
+    emailTimer = window.setInterval(() => {
+      emailCountdown.value -= 1
+      if (emailCountdown.value <= 0) {
+        emailCountdown.value = 0
+        window.clearInterval(emailTimer)
+      }
+    }, 1000)
+  } catch {
+    // 发送失败时保持按钮可重试
+  } finally {
+    emailSending.value = false
+  }
+}
 
 // 短信验证码
 const smsCodeRef = ref<AnyObject | null>(null)

@@ -104,6 +104,7 @@ import { ref, reactive, onMounted } from "vue";
 import { ElMessage } from "element-plus";
 import { useRouter } from "vue-router";
 import { sendVerificationCode, updateMemberMobile, updateMemberEmail } from "~/api/member";
+import { sendEmailCode } from "~/api/auth";
 import { useMemberStore } from "~/stores/member";
 
 const router = useRouter();
@@ -172,33 +173,17 @@ onMounted(async () => {
 // 发送验证码
 const sendSmsCode = async (type: string) => {
   try {
-    let data: any = {};
-
     if (type === "phone") {
       if (!phoneForm.newMobile) {
         ElMessage.warning(t('member.settings.please_enter_phone'));
         return;
       }
-      data = {
+      await sendVerificationCode({
         mobile: phoneForm.newMobile,
         type: "update_phone",
-      };
-    } else if (type === "email") {
-      if (!emailForm.email) {
-        ElMessage.warning(t('member.settings.please_enter_email'));
-        return;
-      }
-      data = {
-        email: emailForm.email,
-        type: "update_email",
-      };
-    }
+      });
+      ElMessage.success(t('member.settings.code_send_success'));
 
-    await sendVerificationCode(data);
-    ElMessage.success(t('member.settings.code_send_success'));
-
-    // 开始倒计时
-    if (type === "phone") {
       smsCountdown.value = 60;
       const timer = setInterval(() => {
         smsCountdown.value--;
@@ -206,7 +191,20 @@ const sendSmsCode = async (type: string) => {
           clearInterval(timer);
         }
       }, 1000);
-    } else if (type === "email") {
+      return;
+    }
+
+    if (type === "email") {
+      if (!emailForm.email) {
+        ElMessage.warning(t('member.settings.please_enter_email'));
+        return;
+      }
+      await sendEmailCode({
+        email: emailForm.email,
+        purpose: "update_email",
+      });
+      ElMessage.success(t('member.settings.code_send_success'));
+
       emailCountdown.value = 60;
       const timer = setInterval(() => {
         emailCountdown.value--;

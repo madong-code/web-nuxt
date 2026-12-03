@@ -241,7 +241,7 @@ export function sendEmailCode(data: {
     email: string
     captcha_key?: string
     captcha_code?: string
-    purpose?: 'reset_password' | 'third_party_register'
+    purpose?: 'register' | 'reset_password' | 'third_party_register' | 'update_email'
     ticket?: string
 }): Promise<boolean> {
     return request.post('/auth/send-email-code', data)
