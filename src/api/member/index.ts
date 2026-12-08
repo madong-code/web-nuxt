@@ -15,7 +15,6 @@ import type {
     SignStatus,
     SignResult,
     ReSignParams,
-    BindPhoneParams,
     UpdateEmailParams,
 } from './types'
 
@@ -173,7 +172,6 @@ export function sendVerificationCode(data: { type: string; mobile: string }): Pr
  * 后端路径 /member/user/bind-phone，接收参数 { phone, verify_code }
  */
 export function updateMemberMobile(data: {
-    oldMobile: string
     newMobile: string
     code: string
 }): Promise<boolean> {

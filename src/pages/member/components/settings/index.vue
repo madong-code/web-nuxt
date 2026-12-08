@@ -7,8 +7,10 @@
       <!-- 手机号码修改 -->
       <el-form-item :label="t('member.settings.login_phone')">
         <div class="account-item">
-          <el-input v-model="accountForm.phone" disabled />
-          <el-button type="primary" @click="showPhoneDialog = true">{{ t('member.settings.change_phone') }}</el-button>
+          <el-input :model-value="maskedPhone" disabled />
+          <el-button type="primary" @click="showPhoneDialog = true">
+            {{ hasPhone ? t('member.settings.change_phone') : t('member.settings.phone_bind') }}
+          </el-button>
         </div>
       </el-form-item>
 
@@ -35,16 +37,17 @@
     </el-form>
 
     <!-- 手机号修改弹窗 -->
-    <el-dialog v-model="showPhoneDialog" :title="t('member.settings.phone_bind_dialog')" width="400px">
+    <el-dialog
+      v-model="showPhoneDialog"
+      :title="hasPhone ? t('member.settings.phone_bind_dialog') : t('member.settings.phone_bind')"
+      width="400px"
+    >
       <el-form
         :model="phoneForm"
         :rules="phoneRules"
         ref="phoneFormRef"
         label-width="100px"
       >
-        <el-form-item :label="t('member.settings.old_phone')" prop="oldMobile">
-          <el-input v-model="phoneForm.oldMobile" :placeholder="t('member.settings.old_phone_placeholder')" />
-        </el-form-item>
         <el-form-item :label="t('member.settings.new_phone')" prop="newMobile">
           <el-input v-model="phoneForm.newMobile" :placeholder="t('member.settings.new_phone_placeholder')">
             <template #append>
@@ -55,7 +58,12 @@
           </el-input>
         </el-form-item>
         <el-form-item :label="t('member.settings.verification_code')" prop="code">
-          <el-input v-model="phoneForm.code" :placeholder="t('member.settings.verification_code_placeholder')" />
+          <el-input
+            ref="verificationCodeRef"
+            v-model="phoneForm.code"
+            :placeholder="t('member.settings.verification_code_placeholder')"
+            @keyup.enter="updatePhone"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -100,7 +108,7 @@
 <script setup lang="ts">
 
 import { t } from '~/composables/lang'
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, nextTick, onMounted } from "vue";
 import { ElMessage } from "element-plus";
 import { useRouter } from "vue-router";
 import { sendVerificationCode, updateMemberMobile, updateMemberEmail } from "~/api/member";
@@ -118,22 +126,26 @@ const accountForm = reactive({
 });
 
 const passwordPlaceholder = ref("");
+const hasPhone = computed(() => !!accountForm.phone);
+const maskedPhone = computed(() => {
+  const phone = accountForm.phone || "";
+  return phone.length === 11 ? `${phone.slice(0, 3)}****${phone.slice(7)}` : phone;
+});
 
 // 手机号修改
 const showPhoneDialog = ref(false);
 const phoneForm = reactive({
-  oldMobile: "",
   newMobile: "",
   code: "",
 });
 
 const phoneRules = reactive({
-  oldMobile: [{ required: true, message: t('member.settings.validation.old_phone_required'), trigger: "blur" }],
   newMobile: [{ required: true, message: t('member.settings.validation.new_phone_required'), trigger: "blur" }],
   code: [{ required: true, message: t('member.settings.validation.code_required'), trigger: "blur" }],
 });
 
 const phoneFormRef = ref();
+const verificationCodeRef = ref();
 
 // 邮箱修改
 const showEmailDialog = ref(false);
@@ -183,6 +195,8 @@ const sendSmsCode = async (type: string) => {
         type: "update_phone",
       });
       ElMessage.success(t('member.settings.code_send_success'));
+      await nextTick();
+      verificationCodeRef.value?.focus();
 
       smsCountdown.value = 60;
       const timer = setInterval(() => {
@@ -223,8 +237,11 @@ const updatePhone = async () => {
   if (!phoneFormRef.value) return;
 
   try {
+    await phoneFormRef.value.validate();
     await updateMemberMobile(phoneForm);
-    ElMessage.success(t('member.settings.phone_update_success'));
+    ElMessage.success(hasPhone.value
+      ? t('member.settings.phone_update_success')
+      : t('member.settings.bind_success'));
     showPhoneDialog.value = false;
     await loadMemberInfo();
   } catch {
