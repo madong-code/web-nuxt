@@ -14,6 +14,7 @@ import type {
     ThirdPartyProvider,
     ThirdPartyScene,
     ThirdPartySceneStatus,
+    ThirdPartyRelayResult,
     QrCodeLoginInfo,
     WechatJssdkConfig,
 } from './types'
@@ -143,6 +144,16 @@ export function authorizeThirdParty(data: {
     render_scene?: string
 }): Promise<ThirdPartyScene> {
     return request.post('/auth/third-party/authorize', data)
+}
+
+/**
+ * 前端转交第三方回调（多租户：回调落到租户前端，再由前端带 X-Tenant-Id 转交后端）
+ */
+export function relayThirdPartyCallback(data: {
+    code: string
+    state: string
+}): Promise<ThirdPartyRelayResult> {
+    return request.post('/auth/third-party/callback', data)
 }
 
 /**

@@ -26,7 +26,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 
-import { authorizeThirdParty, getThirdPartyStatus } from '~/api/auth'
+import { authorizeThirdParty, getThirdPartyStatus, relayThirdPartyCallback } from '~/api/auth'
 import { t } from '~/composables/lang'
 import { useMemberStore } from '~/stores/member'
 
@@ -34,10 +34,10 @@ const route = useRoute()
 const memberStore = useMemberStore()
 
 const error = ref('')
-const sceneId = String(route.query.scene || '')
+const sceneId = ref(String(route.query.scene || ''))
 const bindMode = ref(String(route.query.purpose || '') === 'bind')
 const bindPlatform = ref(Number(route.query.platform || 0))
-const renderScene = String(route.query.render_scene || '')
+let renderScene = String(route.query.render_scene || '')
 const retrying = ref(false)
 const retryable = ref(false)
 let retried = false
@@ -67,13 +67,13 @@ async function retryBind() {
 }
 
 async function checkStatus() {
-  if (!sceneId) {
+  if (!sceneId.value) {
     error.value = t('auth.login.third_party.invalid_scene')
     return
   }
 
   try {
-    const result = await getThirdPartyStatus(sceneId)
+    const result = await getThirdPartyStatus(sceneId.value)
     if (result.purpose === 'bind') {
       bindMode.value = true
       bindPlatform.value = Number(result.platform || bindPlatform.value)
@@ -93,7 +93,7 @@ async function checkStatus() {
         }
         const opener = window.opener
         if (opener && !opener.closed) {
-          opener.postMessage({ type: 'third-party-auth-finished', scene_id: sceneId }, window.location.origin)
+          opener.postMessage({ type: 'third-party-auth-finished', scene_id: sceneId.value }, window.location.origin)
           window.close()
           return
         }
@@ -114,7 +114,7 @@ async function checkStatus() {
       memberStore.logClose()
       const opener = window.opener
       if (opener && !opener.closed) {
-        opener.postMessage({ type: 'third-party-auth-finished', scene_id: sceneId }, window.location.origin)
+        opener.postMessage({ type: 'third-party-auth-finished', scene_id: sceneId.value }, window.location.origin)
         window.close()
         return
       }
@@ -127,7 +127,7 @@ async function checkStatus() {
         path: '/auth/third-party-bind',
         query: {
           ticket: result.ticket,
-          scene: sceneId,
+          scene: sceneId.value,
           name: result.third_party?.name || '',
           avatar: result.third_party?.avatar || '',
         },
@@ -191,7 +191,38 @@ function closeWindow() {
   void navigateTo('/', { replace: true })
 }
 
-onMounted(checkStatus)
+/**
+ * 第三方回调落到租户前端地址时，URL 带的是 code/state（不带 X-Tenant-Id）。
+ * 先转交后端换取 scene 状态；转交成功后用返回的 scene 继续既有轮询。
+ */
+async function relayThenCheck() {
+  const code = String(route.query.code || '')
+  const state = String(route.query.state || route.query.scene || '')
+
+  if (code && state) {
+    try {
+      const result = await relayThirdPartyCallback({ code, state })
+      const target = new URL(result.redirect_url, window.location.origin)
+      sceneId.value = target.searchParams.get('scene') || state
+      if (target.searchParams.get('purpose')) bindMode.value = target.searchParams.get('purpose') === 'bind'
+      if (target.searchParams.get('platform')) bindPlatform.value = Number(target.searchParams.get('platform'))
+      if (target.searchParams.get('render_scene')) renderScene = target.searchParams.get('render_scene') || ''
+      await navigateTo({ path: route.path, query: Object.fromEntries(target.searchParams) }, { replace: true })
+    } catch (err) {
+      const message = (err as { msg?: string } | null)?.msg
+      error.value = message || t('auth.login.third_party.check_failed')
+      return
+    }
+  }
+
+  await checkStatus()
+}
+
+onMounted(() => {
+  // 回调窗口会继承父窗口持久化的登录弹窗状态，先关闭避免遮挡回调结果
+  memberStore.logClose()
+  void relayThenCheck()
+})
 onUnmounted(() => {
   if (timer) clearTimeout(timer)
 })

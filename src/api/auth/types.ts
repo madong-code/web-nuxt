@@ -119,6 +119,11 @@ export interface ThirdPartyScene {
     expires_in: number
 }
 
+/** 前端转交第三方回调（多租户：走 request 自动注入 X-Tenant-Id） */
+export interface ThirdPartyRelayResult {
+    redirect_url: string
+}
+
 /** 第三方账号资料（未绑定时用于提示） */
 export interface ThirdPartyAccount {
     platform: number
