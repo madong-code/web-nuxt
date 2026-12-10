@@ -12,6 +12,43 @@ if (process.env.NODE_ENV === 'development') {
   loadEnv({ path: '.env.production' })
 }
 
+// 后端在线安装/卸载插件时写入该哨兵，前端 watcher 暂停监听，避免模版批量落盘触发整页 reload
+const devWatchPauseFile = process.env.MADONG_DEV_WATCH_PAUSE_FILE || path.resolve(process.cwd(), 'node_modules/.cache/madong/dev-watch-paused')
+
+const WATCH_PAUSE_TTL_MS = 3 * 60 * 1000
+
+/** 哨兵有效才暂停；进程异常退出留下的过期哨兵会被清理，避免长期不监听 */
+function isWatchPaused(): boolean {
+  if (!fs.existsSync(devWatchPauseFile)) return false
+  let fresh = false
+  try {
+    fresh = Date.now() - fs.statSync(devWatchPauseFile).mtimeMs < 10_000
+    const raw = fs.readFileSync(devWatchPauseFile, 'utf8').trim()
+    if (raw.startsWith('{')) {
+      const info = JSON.parse(raw) as { expires_at?: number }
+      if (typeof info.expires_at === 'number' && info.expires_at * 1000 > Date.now()) return true
+    } else if (/^\d+$/.test(raw)) {
+      if (Date.now() - fs.statSync(devWatchPauseFile).mtimeMs < WATCH_PAUSE_TTL_MS) return true
+    } else if (fresh) {
+      return true
+    }
+  } catch {
+    if (fresh) return true
+  }
+  try {
+    fs.unlinkSync(devWatchPauseFile)
+  } catch {
+    // 清理失败下次事件仍会重试
+  }
+  return false
+}
+
+type PausableWatcher = {
+  emit: (event: string, ...args: unknown[]) => boolean
+  __madongWatchPausePatched?: boolean
+}
+type PausableViteServer = { watcher?: PausableWatcher }
+
 /**
  * 收集各插件的 Nuxt 插件文件（可插拔）。
  * 约定：`src/plugin/{name}/plugins/*.ts` 会被自动纳入 Nuxt 插件。
@@ -70,6 +107,20 @@ export default defineNuxtConfig({
 
   devtools: {
     enabled: true,
+  },
+
+  // 后端安装/卸载插件期间在 watcher 事件出口丢弃变更，避免模版批量落盘触发整页 reload
+  hooks: {
+    'vite:serverCreated': (server: PausableViteServer) => {
+      const watcher = server?.watcher
+      if (!watcher || watcher.__madongWatchPausePatched) return
+      const emit = watcher.emit.bind(watcher)
+      watcher.emit = function (event: string, ...args: unknown[]) {
+        if (isWatchPaused()) return false
+        return emit(event, ...args)
+      }
+      watcher.__madongWatchPausePatched = true
+    },
   },
 
   app: {
@@ -154,9 +205,7 @@ export default defineNuxtConfig({
     server: {
       // 排除插件部署目录（与 admin 的 vite watch.ignored 同约定）：
       // 插件模板是安装器部署产物，watcher 持句柄会让在线安装/卸载的目录复制与整目录改名失败
-      watch: {
-        // ignored: ['**/src/plugin/**'],
-      },
+      watch: {},
       proxy: {
         "/api": {
           target: "http://127.0.0.1:8500",
