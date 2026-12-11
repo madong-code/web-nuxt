@@ -1,6 +1,5 @@
 <script setup lang="ts">
 
-import { t } from '~/composables/lang'
 /**
  * 个人中心统一外壳（框架层组件，/member/* 子页共用）：
  * - 未登录：引导卡（立即登录）
@@ -46,10 +45,30 @@ const memberItems = computed<NavMenuItem[]>(() =>
  */
 const groupTabs = computed<NavMenuItem[]>(() => memberItems.value.filter((m) => !m.url))
 
-/** 行1 激活分组：目录子树前缀包含当前路径优先，无命中回落第一个分组 */
+/**
+ * 行1 激活分组：目录子树前缀包含当前路径优先，无命中回落第一个分组。
+ * 部分菜单 URL 被多个分组共用（如 /member/overview、/member/profile），
+ * 此时以用户在 tag 上的显式选择为准，避免 find() 永远命中菜单序靠前的分组。
+ */
+const selectedGroupCode = ref<string | null>(null)
+
+const matchedGroups = computed<NavMenuItem[]>(() =>
+    groupTabs.value.filter((m) => memberGroupMatches(m, route.path)),
+)
+
 const activeGroup = computed<NavMenuItem | null>(() => {
     if (!groupTabs.value.length) return null
-    return groupTabs.value.find((m) => memberGroupMatches(m, route.path)) ?? groupTabs.value[0] ?? null
+    const matches = matchedGroups.value
+    const selected = matches.find((m) => m.code === selectedGroupCode.value)
+    return selected ?? matches[0] ?? groupTabs.value[0] ?? null
+})
+
+// 路由落到某分组独占 URL 时，清掉旧的手工选择，后续再从共享 URL 进入走默认分组
+watch(() => route.path, (path) => {
+    const matches = groupTabs.value.filter((m) => memberGroupMatches(m, path))
+    if (matches.length === 1 && matches[0]?.code !== selectedGroupCode.value) {
+        selectedGroupCode.value = null
+    }
 })
 
 /** 行2 子项 pill：激活分组的 children（两层级菜单，仅取带 url 的叶子） */
@@ -59,8 +78,9 @@ const activePills = computed<NavMenuItem[]>(() =>
 
 const groupTabActive = (item: NavMenuItem) => activeGroup.value === item
 
-/** 点击分组页签 → 进入该组第一个子项（保证页签点击必有响应） */
+/** 点击分组页签 → 记住显式分组，再进入该组第一个子项（保证页签点击必有响应） */
 const goGroup = (group: NavMenuItem) => {
+    selectedGroupCode.value = group.code ?? null
     const first = (group.children ?? []).find((m) => m.url)
     if (first?.url) go(first.url)
 }
@@ -173,7 +193,7 @@ provideMemberShellCtx({
             <span class="relative flex items-center">
               <component :is="resolveMemberIcon(pill.icon)" class="w-3.5 h-3.5" />
               <span v-if="badgeForUrl(pill.url)" class="md-menu-badge">{{ badgeForUrl(pill.url) }}</span>
-              <span v-else-if="dotForUrl(pill.url)" class="md-menu-dot"></span>
+              <span v-else-if="dotForUrl(pill.url)" class="md-menu-dot" />
             </span>
             <span class="truncate">{{ pill.name }}</span>
           </NuxtLink>
